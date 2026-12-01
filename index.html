@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brain Wallet Demo — Waarom het een slecht idee is</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#c9d1d9;
+    --muted:#8b949e; --red:#f85149; --yellow:#d29922; --green:#3fb950;
+    --blue:#58a6ff; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:2rem 1rem;background:var(--bg);color:var(--text);
+       font-family:system-ui,-apple-system,sans-serif;line-height:1.5}
+  .wrap{max-width:820px;margin:0 auto}
+  h1{font-size:1.6rem;margin:0 0 .5rem}
+  h2{font-size:1.05rem;margin:0 0 .75rem}
+  .warn-banner{background:rgba(248,81,73,.12);border:1px solid var(--red);
+       border-radius:8px;padding:1rem 1.25rem;margin:1.5rem 0}
+  .warn-banner strong{color:var(--red)}
+  .panel{background:var(--panel);border:1px solid var(--border);
+       border-radius:8px;padding:1.25rem;margin:1rem 0}
+  label{display:block;font-size:.8rem;color:var(--muted);margin-bottom:.4rem;
+       text-transform:uppercase;letter-spacing:.05em}
+  input[type=text]{width:100%;padding:.7rem .9rem;background:var(--bg);
+       border:1px solid var(--border);border-radius:6px;color:var(--text);
+       font-family:var(--mono);font-size:1rem}
+  input[type=text]:focus{outline:2px solid var(--blue);border-color:transparent}
+  .row{display:flex;gap:.5rem;margin-top:.75rem;flex-wrap:wrap}
+  button{padding:.55rem 1rem;background:var(--border);border:1px solid var(--border);
+       border-radius:6px;color:var(--text);font-size:.9rem;cursor:pointer}
+  button:hover{background:#3d444d}
+  button.primary{background:#238636;border-color:#238636}
+  button.primary:hover{background:#2ea043}
+  .field{margin-top:1rem}
+  .field .label{font-size:.75rem;color:var(--muted);text-transform:uppercase;
+       letter-spacing:.05em;margin-bottom:.25rem}
+  .field .value{font-family:var(--mono);font-size:.85rem;word-break:break-all;
+       background:var(--bg);padding:.5rem .7rem;border-radius:4px;
+       border:1px solid var(--border)}
+  .value.warn{color:var(--yellow)} .value.bad{color:var(--red)}
+  .bar{height:8px;background:var(--border);border-radius:4px;overflow:hidden;margin-top:.5rem}
+  .bar>div{height:100%;transition:width .3s,background .3s}
+  .entropy-text{display:flex;justify-content:space-between;align-items:center;
+       font-size:.85rem;margin-top:.4rem;gap:.5rem;flex-wrap:wrap}
+  .entropy-text .bits{font-family:var(--mono)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+  @media(max-width:600px){.grid{grid-template-columns:1fr}}
+  details{margin-top:.5rem}
+  summary{cursor:pointer;color:var(--blue);font-size:.9rem}
+  details p,details ul{font-size:.9rem;color:var(--muted)}
+  code{font-family:var(--mono);background:var(--bg);padding:.1rem .35rem;
+       border-radius:3px;font-size:.85em}
+  .flag{display:inline-block;padding:.15rem .5rem;border-radius:4px;font-size:.7rem;
+       font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .flag.bad{background:rgba(248,81,73,.15);color:var(--red)}
+  .flag.ok{background:rgba(63,185,80,.15);color:var(--green)}
+  .flag.warn{background:rgba(210,153,34,.15);color:var(--yellow)}
+  .sub{color:var(--muted);margin:0}
+  #cracktime{margin-top:.5rem;font-size:.85rem;color:var(--muted)}
+  #cracktime b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🧠 Brain Wallet Demo</h1>
+  <p class="sub">Zin → SHA-256 → private key → Bitcoin-adres. Live, lokaal, in je browser.</p>
+
+  <div class="warn-banner">
+    <strong>⚠️ Gebruik dit niet voor echt geld.</strong><br>
+    Deze tool bestaat om te laten zien <em>waarom</em> brain wallets onveilig zijn.
+    Alles wat je hier typt is exact wat aanvallers als eerste proberen.
+    Gebruik voor echte wallets een hardware wallet met echte random entropy.
+  </div>
+
+  <div class="panel">
+    <label for="phrase">Jouw zin</label>
+    <input type="text" id="phrase" placeholder="bijv. correct horse battery staple"
+           autocomplete="off" spellcheck="false">
+    <div class="row">
+      <button class="primary" id="btnGen">🎲 Genereer sterke random zin</button>
+      <button id="btnClear">Wissen</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>1. Entropie-schatting</h2>
+    <div class="entropy-text">
+      <span id="entropyFlag" class="flag warn">—</span>
+      <span class="bits" id="entropyBits">— bits</span>
+    </div>
+    <div class="bar"><div id="entropyBar" style="width:0%;background:var(--red)"></div></div>
+    <p id="entropyNote" class="sub" style="font-size:.85rem;margin:.6rem 0 0;">
+      Typ een zin om de schatting te zien.</p>
+    <p id="cracktime"></p>
+  </div>
+
+  <div class="panel">
+    <h2>2. Wat er onder de motorkap gebeurt</h2>
+    <div class="field">
+      <div class="label">SHA-256(zin) → private key (hex)</div>
+      <div class="value" id="privHex">—</div>
+    </div>
+    <div class="field">
+      <div class="label">Public key (compressed, hex)</div>
+      <div class="value" id="pubHex">—</div>
+    </div>
+    <div class="field">
+      <div class="label">Bitcoin-adres (P2PKH mainnet)</div>
+      <div class="value" id="btcAddr">—</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Jouw zin</h2>
+      <div class="field">
+        <div class="label">Geschatte entropie</div>
+        <div class="value" id="summaryEntropy">—</div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Echte random (256-bit)</h2>
+      <div class="field">
+        <div class="label">Private key (hex)</div>
+        <div class="value" id="randomKey">—</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <details open>
+      <summary>Waarom is dit onveilig?</summary>
+      <p>Een mens kiest geen willekeurige zin, maar een songtekst, filmquote,
+      Bijbelvers of <code>correct horse battery staple</code>. Echte entropie van
+      zo'n zin is vaak maar 20–40 bits. Aanvallers hashen miljarden
+      kandidaat-zinnen vooraf en checken welke adressen ooit funds hebben gehad.</p>
+      <p>Bij 10<sup>9</sup> pogingen per seconde (realistisch voor een klein
+      GPU-cluster):</p>
+      <ul>
+        <li>30 bits → seconden</li>
+        <li>40 bits → minuten</li>
+        <li>50 bits → dagen</li>
+        <li>60 bits → decennia</li>
+        <li>128 bits → langer dan het heelal bestaat</li>
+      </ul>
+      <p>En dan te bedenken dat je bij elke poging óók een secp256k1-punt moet
+      berekenen. Aanvallers precomputeren daarom adres-databases. Bekende
+      brain wallets zijn allang leeggeroofd door geautomatiseerde bots.</p>
+    </details>
+  </div>
+</div>
+
+<script type="module">
+import { sha256 } from 'https://esm.sh/@noble/hashes@1.3.3/sha256';
+import { ripemd160 } from 'https://esm.sh/@noble/hashes@1.3.3/ripemd160';
+import * as secp from 'https://esm.sh/@noble/secp256k1@2.1.0';
+import { base58check } from 'https://esm.sh/@scure/base@1.1.5';
+
+const b58c = base58check(sha256);
+const enc  = new TextEncoder();
+const hex  = b => [...b].map(x => x.toString(16).padStart(2,'0')).join('');
+const CURVE_N = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');
+
+/* Ultra-bekende zwakke kandidaten. Een echte aanvaller heeft er miljarden. */
+const KNOWN_BAD = [
+  'correct horse battery staple','correcthorsebatterystaple',
+  'password','123456','qwerty','letmein','secret','admin','bitcoin',
+  'satoshi','nakamoto','hello world','hello','money','love','god',
+  'to be or not to be','to be or not to be that is the question',
+  'the quick brown fox jumps over the lazy dog',
+  'all your base are belong to us',
+  'never gonna give you up','let it be','imagine','bohemian rhapsody',
+  'in the beginning god created the heavens and the earth'
+];
+
+/* ---------- Entropie-heuristiek ---------- */
+function estimateEntropy(phrase) {
+  const p = phrase.trim();
+  if (!p) return { bits:0, note:'Typ een zin om de schatting te zien.', level:'none' };
+
+  const lower = p.toLowerCase();
+  if (KNOWN_BAD.includes(lower) || KNOWN_BAD.some(k => lower.includes(k))) {
+    return { bits:0, level:'bad',
+      note:'Deze zin (of fragment) staat in bekende aanvals-woordenlijsten. Effectief 0 bits — aanvallers hebben hem al.' };
+  }
+
+  const words = p.split(/\s+/).filter(Boolean);
+  const isWordy = words.length >= 2 && words.every(w => /^[a-zA-ZÀ-ÿ'’-]+$/.test(w));
+
+  let bits, note;
+  if (isWordy) {
+    bits = words.length * Math.log2(10000);
+    const avgLen = words.reduce((s,w)=>s+w.length,0)/words.length;
+    if (avgLen < 4) bits *= 0.7;
+    note = `Geschat op basis van ${words.length} woord(en) uit een vocabulaire van ~10.000. Echte quotes/lyrics zijn vaak nóg zwakker.`;
+  } else {
+    let pool = 0;
+    if (/[a-z]/.test(p)) pool += 26;
+    if (/[A-Z]/.test(p)) pool += 26;
+    if (/[0-9]/.test(p)) pool += 10;
+    if (/[^a-zA-Z0-9]/.test(p)) pool += 32;
+    bits = p.length * Math.log2(Math.max(pool,2));
+    bits *= 0.75;
+    note = 'Geschat op basis van tekenklassen en lengte. Mens-achtige "random" is zwakker dan echte random.';
+  }
+
+  bits = Math.min(bits, 100);
+  const level = bits < 40 ? 'bad' : bits < 70 ? 'warn' : 'ok';
+  return { bits, note, level, flag: level==='bad'?'ZWAK':level==='warn'?'MATIG':'REDELIJK' };
+}
+
+function formatTime(seconds) {
+  if (!isFinite(seconds)) return 'praktisch oneindig';
+  if (seconds < 1)   return '< 1 seconde';
+  if (seconds < 60)  return `${seconds.toFixed(0)} seconden`;
+  if (seconds < 3600) return `${(seconds/60).toFixed(0)} minuten`;
+  if (seconds < 86400) return `${(seconds/3600).toFixed(0)} uur`;
+  if (seconds < 31536000) return `${(seconds/86400).toFixed(0)} dagen`;
+  const y = seconds / 31536000;
+  if (y < 1000)   return `${y.toFixed(0)} jaar`;
+  if (y < 1e6)    return `${(y/1e3).toFixed(0)} duizend jaar`;
+  if (y < 1e9)    return `${(y/1e6).toFixed(0)} miljoen jaar`;
+  return `${(y/1e9).toFixed(1)} miljard jaar`;
+}
+
+/* ---------- Adres-afleiding ---------- */
+function derive(phrase) {
+  const priv = sha256(enc.encode(phrase));
+  const privInt = BigInt('0x' + hex(priv));
+  if (privInt === 0n || privInt >= CURVE_N) {
+    return { priv, pub:null, addr:'ongeldige key (verwaarloosbaar kleine kans)' };
+  }
+  const pub = secp.getPublicKey(priv, true);
+  const h   = ripemd160(sha256(pub));
+  const payload = new Uint8Array(21);
+  payload[0] = 0x00;
+  payload.set(h, 1);
+  return { priv, pub, addr: b58c.encode(payload) };
+}
+
+/* ---------- UI ---------- */
+const $ = id => document.getElementById(id);
+const input      = $('phrase');
+const privHexEl  = $('privHex');
+const pubHexEl   = $('pubHex');
+const btcAddrEl  = $('btcAddr');
+const bitsEl     = $('entropyBits');
+const barEl      = $('entropyBar');
+const noteEl     = $('entropyNote');
+const flagEl     = $('entropyFlag');
+const summaryEl  = $('summaryEntropy');
+const crackEl    = $('cracktime');
+
+function update() {
+  const p = input.value;
+  const e = estimateEntropy(p);
+
+  bitsEl.textContent = e.bits > 0 ? `${e.bits.toFixed(1)} bits` : '0 bits';
+  barEl.style.width = Math.min(100, (e.bits/128)*100) + '%';
+  barEl.style.background = e.level==='bad' ? 'var(--red)'
+                          : e.level==='warn'? 'var(--yellow)'
+                          : 'var(--green)';
+  noteEl.textContent = e.note;
+  flagEl.textContent = e.flag || '—';
+  flagEl.className = 'flag ' + (e.level==='ok'?'ok':e.level==='warn'?'warn':'bad');
+  summaryEl.textContent = e.bits > 0 ? `${e.bits.toFixed(1)} bits` : '—';
+
+  if (!p) {
+    crackEl.innerHTML = '';
+    privHexEl.textContent = pubHexEl.textContent = btcAddrEl.textContent = '—';
+    privHexEl.className = btcAddrEl.className = 'value';
+    return;
+  }
+
+  if (e.bits > 0) {
+    const secs = Math.pow(2, e.bits - 1) / 1e9;
+    crackEl.innerHTML = `Bij ~10⁹ pogingen/sec: <b>${formatTime(secs)}</b> gemiddeld.`;
+  } else {
+    crackEl.innerHTML = 'Staat al in de woordenlijsten — <b>onmiddellijk</b>.';
+  }
+
+  try {
+    const { priv, pub, addr } = derive(p);
+    privHexEl.textContent = hex(priv);
+    pubHexEl.textContent  = pub ? hex(pub) : '—';
+    btcAddrEl.textContent = addr;
+    const cls = 'value' + (e.level==='bad' ? ' bad' : ' warn');
+    privHexEl.className = btcAddrEl.className = cls;
+  } catch (err) {
+    privHexEl.textContent = pubHexEl.textContent = btcAddrEl.textContent = 'fout bij afleiden (CDN niet geladen?)';
+  }
+}
+
+function strongRandom() {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return hex(b);
+}
+
+$('btnGen').addEventListener('click', () => { input.value = strongRandom(); update(); });
+$('btnClear').addEventListener('click', () => { input.value=''; update(); input.focus(); });
+input.addEventListener('input', update);
+
+const rnd = new Uint8Array(32);
+crypto.getRandomValues(rnd);
+$('randomKey').textContent = hex(rnd);
+</script>
+</body>
+</html>
